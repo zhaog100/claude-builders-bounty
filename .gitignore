@@ -1,0 +1,4 @@
+# claude-review test output
+test-output/
+*.log
+node_modules/
