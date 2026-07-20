@@ -1,53 +1,67 @@
-# Claude Builders Bounty 🤖
+# Claude PR Review Agent
 
-> A community bounty board for Claude Code builders.
+A Claude Code sub-agent that reviews GitHub PR diffs and returns structured Markdown review comments.
 
-Building with Claude Code? Have tasks to delegate?
-Want to get paid for contributing to AI projects?
-You're in the right place.
+## Usage
 
----
+```bash
+# Review a PR by URL
+claude-review --pr https://github.com/owner/repo/pull/123
 
-## How it works
+# Review with JSON output
+claude-review --pr https://github.com/owner/repo/pull/123 --json
 
-**To post a bounty**
-1. Open a GitHub issue with a clear description and acceptance criteria
-2. Comment `/opire create $XXX` in the issue to set the reward
-3. Share the link — contributors will find it
+# Review a diff file
+claude-review --diff path/to/diff.patch
 
-**To claim a bounty**
-1. Browse the open issues below
-2. Comment `/opire try` in the issue you want to work on
-3. Submit a PR — payment is automatic on merge ✅
+# Pipe diff from stdin
+git diff main...feature | claude-review
+```
 
----
+## Environment Variables
 
-## Active Bounties
+- `ANTHROPIC_API_KEY` — Anthropic API key (required)
+- `GITHUB_TOKEN` — GitHub token for fetching PR diffs (required for `--pr`)
+- `CLAUDE_MODEL` — Model name (default: `claude-sonnet-4-20250514`)
 
-| # | Task | Amount | Status |
-|---|------|--------|--------|
-| [#1](../../issues/1) | SKILL: Generate a CHANGELOG from git history | $50 | 🟢 Open |
-| [#2](../../issues/2) | TEMPLATE: CLAUDE.md for a Next.js + SQLite project | $75 | 🟢 Open |
-| [#3](../../issues/3) | HOOK: Block destructive bash commands in Claude Code | $100 | 🟢 Open |
-| [#4](../../issues/4) | AGENT: PR reviewer with structured Markdown output | $150 | 🟢 Open |
-| [#5](../../issues/5) | WORKFLOW: n8n + Claude API — automated weekly dev summary | $200 | 🟢 Open |
+## Output
 
----
+### Markdown (default)
 
-## Rules
+```markdown
+## PR Review: Fix login bug
 
-- Tasks must be related to Claude Code or AI tooling
-- Every issue must have clear acceptance criteria before a bounty is activated
-- Payment is handled by [Opire](https://opire.dev) (Stripe)
-- Quality over speed — a solid PR beats a fast one
+**Repository:** owner/repo#123
+**Confidence:** High
+**Assessment:** positive
 
----
+### Summary
+This PR fixes a critical auth bypass...
 
-## Community
+### ⚠️ Risks
+- Session validation may introduce latency
 
-- 🐦 X: [@ClaudeBounty](https://x.com/ClaudeBounty)
-- 📧 Contact: claudebounty@gmail.com
+### 💡 Suggestions
+- Add rate limiting to login endpoint
+```
 
----
+### JSON (`--json`)
 
-*Started by the Claude builder community · March 2026 · MIT License*
+```json
+{
+  "summary": "This PR fixes a critical auth bypass...",
+  "risks": ["Session validation may introduce latency"],
+  "suggestions": ["Add rate limiting"],
+  "confidence": "High",
+  "files_reviewed": ["src/auth/session.js"],
+  "overall_assessment": "positive"
+}
+```
+
+## GitHub Action
+
+See `.github/workflows/review.yml` for auto-review on every PR.
+
+## License
+
+MIT
