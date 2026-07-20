@@ -1,0 +1,160 @@
+{
+  "name": "GitHub Weekly Dev Summary with Claude",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {"interval": [{"field": "weekInterval", "weekInterval": 1}]}
+      },
+      "id": "node-schedule-trigger",
+      "name": "Weekly Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [220, 300],
+      "notes": "每周五下午5点触发"
+    },
+    {
+      "parameters": {
+        "jsCode": "const now = new Date();\nconst dayOfWeek = now.getDay();\nconst daysSinceMonday = dayOfWeek === 0 ? 6 : dayOfWeek - 1;\nconst lastMonday = new Date(now);\nlastMonday.setDate(now.getDate() - daysSinceMonday - 7);\nlastMonday.setHours(0, 0, 0, 0);\nconst lastFriday = new Date(lastMonday);\nlastFriday.setDate(lastMonday.getDate() + 4);\nlastFriday.setHours(17, 0, 0, 0);\nreturn {\n  repo: 'owner/repo',\n  since: lastMonday.toISOString(),\n  until: lastFriday.toISOString(),\n  weekLabel: lastMonday.toLocaleDateString('zh-CN') + ' ~ ' + lastFriday.toLocaleDateString('zh-CN')\n};"
+      },
+      "id": "node-calc-date",
+      "name": "Calculate Date Range",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.github.com/repos/{{ $('Calculate Date Range').item.json.repo }}/commits?since={{ $('Calculate Date Range').item.json.since }}&until={{ $('Calculate Date Range').item.json.until }}&per_page=100",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "options": {}
+      },
+      "id": "node-fetch-commits",
+      "name": "Fetch Commits",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [660, 200],
+      "credentials": {"githubApi": {"id": "1", "name": "GitHub Account"}}
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.github.com/repos/{{ $('Calculate Date Range').item.json.repo }}/issues?state=closed&sort=updated_at&direction=desc&per_page=100&since={{ $('Calculate Date Range').item.json.since }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "options": {}
+      },
+      "id": "node-fetch-issues",
+      "name": "Fetch Closed Issues",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [660, 350],
+      "credentials": {"githubApi": {"id": "1", "name": "GitHub Account"}}
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.github.com/repos/{{ $('Calculate Date Range').item.json.repo }}/pulls?state=closed&sort=updated_at&direction=desc&per_page=100&merged=true&since={{ $('Calculate Date Range').item.json.since }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "options": {}
+      },
+      "id": "node-fetch-prs",
+      "name": "Fetch Merged PRs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [660, 500],
+      "credentials": {"githubApi": {"id": "1", "name": "GitHub Account"}}
+    },
+    {
+      "parameters": {
+        "jsCode": "const commits = $input.all()[0].json || [];\nconst issues = $input.all()[1].json || [];\nconst prs = $input.all()[2].json || [];\nconst meta = $input.all()[3].json;\nconst authorMap = {};\nfor (const c of commits) {\n  const name = c.commit?.author?.name || 'Unknown';\n  authorMap[name] = (authorMap[name] || 0) + 1;\n}\nconst topContributors = Object.entries(authorMap).sort((a,b)=>b[1]-a[1]).slice(0,5).map(([name,count])=>({name,count}));\nconst recentCommits = commits.slice(0,15).map(c=>({message:(c.commit?.message||'').split('\\n')[0].slice(0,80),author:c.commit?.author?.name,date:c.commit?.committer?.date}));\nconst closedIssues = issues.slice(0,10).map(i=>({title:i.title,number:i.number,user:i.user?.login}));\nconst mergedPRs = prs.slice(0,10).map(p=>({title:p.title,number:p.number,user:p.user?.login,mergedAt:p.merged_at}));\nreturn [{json:{...meta,stats:{totalCommits:commits.length,totalIssuesClosed:issues.length,totalPRsMerged:prs.length,uniqueAuthors:Object.keys(authorMap).length},topContributors,recentCommits,closedIssues,mergedPRs}}];"
+      },
+      "id": "node-process-data",
+      "name": "Process Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [880, 350]
+    },
+    {
+      "parameters": {
+        "model": "claude-sonnet-4-20250514",
+        "messages": {"values":[{"role":"user","content":"请根据以下 GitHub 仓库活动数据，生成一份本周开发总结报告。\n\n要求：用叙述性语言撰写，不要简单罗列数字；突出本周主要成果和亮点；提及关键贡献者；如有重要 Issue 或 PR，简要说明其意义；保持专业但友好的语气；输出语言：{{ $('Config').first().json.language }}；长度控制在 300-500 字。\n\n## 仓库\n{{ $('Process Data').first().json.repo }}\n\n## 统计周期\n{{ $('Process Data').first().json.weekLabel }}\n\n## 统计数据\n- 总提交数：{{ $('Process Data').first().json.stats.totalCommits }}\n- 关闭 Issue 数：{{ $('Process Data').first().json.stats.totalIssuesClosed }}\n- 合并 PR 数：{{ $('Process Data').first().json.stats.totalPRsMerged }}\n- 独立贡献者：{{ $('Process Data').first().json.stats.uniqueAuthors }} 人\n\n## Top 贡献者\n{{ JSON.stringify($('Process Data').first().json.topContributors) }}\n\n## 最近提交（前15条）\n{{ JSON.stringify($('Process Data').first().json.recentCommits) }}\n\n## 已关闭 Issue（前10条）\n{{ JSON.stringify($('Process Data').first().json.closedIssues) }}\n\n## 已合并 PR（前10条）\n{{ JSON.stringify($('Process Data').first().json.mergedPRs) }}"}]},
+        "options": {"maxTokens": 2000}
+      },
+      "id": "node-claude",
+      "name": "Generate Summary with Claude",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1.1,
+      "position": [1100, 350],
+      "credentials": {"openAiApi": {"id": "2", "name": "OpenAI Account"}}
+    },
+    {
+      "parameters": {
+        "subject": "=GitHub Weekly Dev Summary — {{ $('Process Data').first().json.repo }} ({{ $('Process Data').first().json.weekLabel }})",
+        "message": "={{ $('Generate Summary with Claude').first().json.content }}",
+        "toEmail": "={{ $('Config').first().json.email }}"
+      },
+      "id": "node-email",
+      "name": "Send Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 1,
+      "position": [1320, 200],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "content": "={{ $('Generate Summary with Claude').first().json.content }}",
+        "channel": "={{ $('Config').first().json.discordChannel }}"
+      },
+      "id": "node-discord",
+      "name": "Post to Discord",
+      "type": "n8n-nodes-base.discord",
+      "typeVersion": 1,
+      "position": [1320, 350],
+      "credentials": {"discordApi": {"id": "3", "name": "Discord Account"}},
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "text": "={{ $('Generate Summary with Claude').first().json.content }}",
+        "channelId": "={{ $('Config').first().json.slackChannel }}",
+        "team": "={{ $('Config').first().json.slackTeam }}"
+      },
+      "id": "node-slack",
+      "name": "Post to Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2,
+      "position": [1320, 500],
+      "credentials": {"slackApi": {"id": "4", "name": "Slack Account"}},
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "return {\n  email: process.env.EMAIL_TO || 'dev-team@example.com',\n  discordChannel: process.env.DISCORD_CHANNEL || '#dev-updates',\n  slackChannel: process.env.SLACK_CHANNEL || '',\n  slackTeam: process.env.SLACK_TEAM || '',\n  language: process.env.SUMMARY_LANGUAGE || '中文'\n};"
+      },
+      "id": "node-config",
+      "name": "Config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [880, 150]
+    }
+  ],
+  "connections": {
+    "Weekly Trigger": {"main":[[{"node":"Calculate Date Range","type":"main","index":0}]]},
+    "Calculate Date Range": {"main":[[{"node":"Fetch Commits","type":"main","index":0}],[{"node":"Fetch Closed Issues","type":"main","index":0}],[{"node":"Fetch Merged PRs","type":"main","index":0}]]},
+    "Fetch Commits": {"main":[[{"node":"Process Data","type":"main","index":0}]]},
+    "Fetch Closed Issues": {"main":[[{"node":"Process Data","type":"main","index":0}]]},
+    "Fetch Merged PRs": {"main":[[{"node":"Process Data","type":"main","index":0}]]},
+    "Config": {"main":[[{"node":"Process Data","type":"main","index":0}]]},
+    "Process Data": {"main":[[{"node":"Generate Summary with Claude","type":"main","index":0}]]},
+    "Generate Summary with Claude": {"main":[[{"node":"Send Email","type":"main","index":0}],[{"node":"Post to Discord","type":"main","index":0}],[{"node":"Post to Slack","type":"main","index":0}]]}
+  },
+  "settings": {"executionOrder": "v1"},
+  "tags": [
+    {"name":"github","color":"#ff6b6b"},
+    {"name":"claude","color":"#4ecdc4"},
+    {"name":"weekly-report","color":"#45b7d1"}
+  ]
+}
